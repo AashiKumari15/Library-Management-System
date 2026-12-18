@@ -1,0 +1,8 @@
+CREATE DATABASE IF NOT EXISTS library_demo;
+USE library_demo;
+CREATE TABLE IF NOT EXISTS books (
+    id INT PRIMARY KEY AUTO_INCREMENT,
+    title VARCHAR(150) NOT NULL,
+    borrower VARCHAR(80) DEFAULT NULL
+);
+
