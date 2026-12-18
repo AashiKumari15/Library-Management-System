@@ -1,28 +1,46 @@
-# Library copy tracker
+# Library Management System
 
-A librarian can add physical copies, list current borrowers, issue a copy and record its return. Two copies of the same title get different IDs. A NULL borrower means available.
+A console application for tracking physical library books. A librarian can register copies, check availability, issue a copy to a borrower and record its return. Each copy has its own ID, so two readers can borrow the same title without sharing a single loan record.
 
-## Run locally
+**Core Java · JDBC · MySQL · Maven**
 
-1. Start MySQL Server on localhost port 3306. In MySQL Workbench, connect to that server, open schema.sql and run the entire script once with an account allowed to create a database and table.
-2. Open pom.xml as a Maven project in IntelliJ or import an existing Maven project in Eclipse. Select JDK 8 or newer. Let Maven download MySQL Connector/J. Maven only manages the build and driver.
-3. In the run configuration for library.Main, set environment variables DB_USER and DB_PASSWORD to your local MySQL username and password. The application account needs SELECT, INSERT and UPDATE on library_demo.books. Keep credentials out of source control.
-4. Run Main. If your server uses a different port, edit DbUtil.java.
+## Preventing duplicate loans
 
-## Try this demo
+If two librarians check availability before either records a loan, both could see the same copy as available. [JdbcBookDao](src/main/java/library/JdbcBookDao.java) checks availability and assigns the borrower in one database operation.
 
-- Choose 1 and enter The Hobbit. Choose 2 and note its generated ID.
-- Choose 3, enter that ID and Maya. List again to see Issued to Maya.
-- Try issuing the same ID to Arun. Expect rejection. List again to confirm Maya is still the borrower.
-- Choose 4 and enter the ID. List again to see Available. Now issue it to Arun.
-- Exit with 0 and restart. The list should still show Arun.
+```sql
+UPDATE books SET borrower = ? WHERE id = ? AND borrower IS NULL;
+```
 
-## Explain the design
+One updated row means the loan succeeded. Zero means the ID is missing or the copy is already on loan. A second request cannot overwrite the first borrower while the loan is active.
 
-Follow option 3 through the code. Main reads input and calls BookService. BookServiceImpl validates the ID and name. It receives a BookDao through its constructor, so a test could supply a fake DAO. JdbcBookDao gets a connection from DbUtil and binds values to a PreparedStatement. For option 2, it maps each ResultSet row to a Book POJO and returns a List<Book>.
+## Code walkthrough
 
-**Why put availability in SQL?** Two sessions could both read Available before either writes. The conditional UPDATE checks availability as it changes the row. After the first issue succeeds, the second update matches zero rows. The program uses the affected row count to report the result. Zero can also mean a missing ID, so the message covers both cases.
+| Component | Responsibility |
+| --- | --- |
+| [Main](src/main/java/library/Main.java) | Reads console input and displays results. |
+| [BookServiceImpl](src/main/java/library/BookServiceImpl.java) | Validates IDs, titles and borrower names. Accepts a BookDao through its constructor so the storage implementation can be replaced for testing. |
+| [JdbcBookDao](src/main/java/library/JdbcBookDao.java) | Binds parameters with PreparedStatement, maps rows to Book objects and closes JDBC resources with try-with-resources. |
+| [DbUtil](src/main/java/library/DbUtil.java) | Reads credentials from environment variables and opens MySQL connections. |
 
-**What did I learn?** Practice explaining how an interface separates a contract from its implementation, how placeholders keep user input separate from SQL, and how try-with-resources closes JDBC resources even on exceptions.
+## Run in Eclipse
 
-**What would I improve?** Returning a book clears the current name. To keep history, add a loans table with copy ID, member ID, issue date and return date. Use a transaction if one operation changes both tables.
+1. Install JDK 8 or later and start MySQL Server locally on port 3306.
+2. Run [schema.sql](schema.sql) in MySQL Workbench to create the `library_demo` database and its books table.
+3. In Eclipse, select **File → Import → Maven → Existing Maven Projects** and choose the folder containing [pom.xml](pom.xml). Maven resolves MySQL Connector/J.
+4. In **Run Configurations → Java Application**, select `library.Main` and add `DB_USER` and `DB_PASSWORD` under **Environment**. The application needs SELECT, INSERT and UPDATE permissions on `library_demo.books`.
+5. Click **Run** and use the console menu.
+
+## Try a duplicate loan
+
+Add *The Hobbit* with option 1 and list copies with option 2. Use the generated ID throughout this example.
+
+| Action | Expected result |
+| --- | --- |
+| Issue to Maya (3) | The copy shows “Issued to Maya”. |
+| Issue the same copy to Arun (3) | The request fails and Maya remains the borrower. |
+| Return the copy (4) | Its status changes to “Available”. |
+| Issue to Arun (3), exit (0) and restart | Listing copies shows “Issued to Arun”. |
+
+The application tracks current loans only. A future version could preserve borrowing history in a separate loans table with issue and return dates.
+
